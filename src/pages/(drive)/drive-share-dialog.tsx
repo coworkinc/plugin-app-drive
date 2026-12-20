@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import toast from "react-hot-toast";
 import { Copy, Link2, X } from "@mailflare/plugin-sdk/host/components/icons";
 import { useLanguage } from "@mailflare/plugin-sdk/host/components/language-provider";
@@ -10,6 +10,7 @@ import { Input } from "@mailflare/plugin-sdk/host/components/ui/input";
 import { authFetch } from "@mailflare/plugin-sdk/host/lib/auth/client";
 import type { DriveItemDto, DriveShareDto, DriveShareRole } from "@mailflare/plugin-sdk/host/lib/drive/types";
 import { Select } from "@mailflare/plugin-sdk/host/components/ui/select";
+import { createDriveReadTracker } from "./drive-reads";
 
 const selectClass = "h-10 text-sm";
 
@@ -21,6 +22,13 @@ export function DriveShareDialog({ item, onClose, onChanged }: { item: DriveItem
 	const [role, setRole] = useState<DriveShareRole>("view");
 	const [busy, setBusy] = useState(false);
 	const id = item?.id;
+	const [peopleReads] = useState(createDriveReadTracker);
+	const [linkReads] = useState(createDriveReadTracker);
+	const dialogSession = useRef<symbol | null>(null);
+	useLayoutEffect(() => {
+		dialogSession.current = Symbol();
+		return () => { dialogSession.current = null; };
+	}, [id]);
 
 	// Clear the previous item's sharing state as soon as a different item (or language) is shown.
 	const [loadedFor, setLoadedFor] = useState({ id, t });
@@ -33,28 +41,35 @@ export function DriveShareDialog({ item, onClose, onChanged }: { item: DriveItem
 		if (!id) return;
 		// A slow response for an earlier item must not fill in the item shown now.
 		let active = true;
+		const peopleCurrent = peopleReads.start();
+		const linkCurrent = linkReads.start();
 		void authFetch(`/api/drive/items/${id}/shares`).then(async (response) => {
 			if (!response.ok) {
-				if (active) toast.error(t("drive.shareFailed"));
+				if (active && (peopleCurrent() || linkCurrent())) toast.error(t("drive.shareFailed"));
 				return;
 			}
 			const data = await response.json() as { shares: DriveShareDto[]; linkToken: string | null };
 			if (!active) return;
-			setShares(data.shares);
-			setLinkToken(data.linkToken);
+			if (peopleCurrent()) setShares(data.shares);
+			if (linkCurrent()) setLinkToken(data.linkToken);
 		}).catch(() => {
-			if (active) toast.error(t("drive.shareFailed"));
+			if (active && (peopleCurrent() || linkCurrent())) toast.error(t("drive.shareFailed"));
 		});
 		return () => { active = false; };
-	}, [id, t]);
+	}, [id, t, peopleReads, linkReads]);
 
 	async function request(input: string, init: RequestInit) {
+		const session = dialogSession.current;
 		setBusy(true);
 		try {
 			const response = await authFetch(input, init);
 			const data = await response.json().catch(() => ({})) as { shares?: DriveShareDto[]; linkToken?: string | null; error?: string };
 			if (!response.ok) { toast.error(data.error ?? t("drive.shareFailed")); return null; }
 			onChanged();
+			if (session !== dialogSession.current) return null;
+			// A mutation response contains only the part of sharing it changed.
+			if (data.shares) peopleReads.invalidate();
+			if (data.linkToken !== undefined) linkReads.invalidate();
 			return data;
 		} finally { setBusy(false); }
 	}

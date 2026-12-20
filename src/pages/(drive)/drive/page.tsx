@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { confirmDestructive } from "@mailflare/plugin-sdk/host/components/ui/confirm-dialog";
 import type { DragEvent, MouseEvent } from "react";
 import { createPortal } from "react-dom";
@@ -36,6 +36,7 @@ import { DriveUploadPanel } from "../drive-upload-panel";
 import { DrivePendingUploads } from "../drive-pending-uploads";
 import { clearDriveListings, readDriveListing, saveDriveListing } from "../drive-cache";
 import type { DriveListing } from "../drive-cache";
+import { createDriveReadTracker } from "../drive-reads";
 import { Skeleton } from "@mailflare/plugin-sdk/host/components/ui/skeleton";
 import { canDropDrive, driveDropHandlers, endDriveDrag, isDriveDraggable, startDriveDrag } from "../drive-drag";
 
@@ -85,11 +86,9 @@ export default function DrivePage() {
 	const loading = !current;
 	const failed = failedKey === requestKey && !current;
 	const canWrite = view !== "trash" && (folder ? canEditDrive(role) : view === "my");
-	// The key of the listing the page currently wants, so a slow response for a folder we already left is dropped.
-	const requestRef = useRef(requestKey);
-	useEffect(() => { requestRef.current = requestKey; }, [requestKey]);
-
-	const load = useCallback(() => {
+	const [listingReads] = useState(createDriveReadTracker);
+	const load = useCallback((refreshing = false) => {
+		const isCurrent = listingReads.start();
 		const key = requestKey;
 		const search = new URLSearchParams({ view });
 		if (folder) search.set("parent", folder);
@@ -98,17 +97,30 @@ export default function DrivePage() {
 		return authFetch(`/api/drive/items?${search}`).then(async (response) => {
 			if (!response.ok) throw new Error();
 			const data = await response.json() as DriveListing;
+			if (!isCurrent()) return;
 			saveDriveListing(key, data);
-			if (key !== requestRef.current) return;
 			setListing({ key, data }); setFailedKey(null);
 			window.dispatchEvent(new CustomEvent(DRIVE_STORAGE_EVENT, { detail: { used: data.storageUsed, limit: data.storageLimit } }));
-			window.dispatchEvent(new Event(DRIVE_FOLDERS_EVENT));
+			if (!refreshing) window.dispatchEvent(new Event(DRIVE_FOLDERS_EVENT));
 		}).catch(() => {
-			if (key === requestRef.current) setFailedKey(key);
+			if (isCurrent()) setFailedKey(key);
 		});
-	}, [view, folder, query, typesParam, requestKey]);
-	// Reload after a change; other cached listings may be stale now, so they are dropped.
-	const refresh = useCallback(() => { clearDriveListings(); return load(); }, [load]);
+	}, [view, folder, query, typesParam, requestKey, listingReads]);
+
+	// A mutation may finish after navigation. Refresh whichever listing is open then.
+	const currentLoad = useRef<typeof load | null>(null);
+	useLayoutEffect(() => {
+		currentLoad.current = load;
+		return () => {
+			currentLoad.current = null;
+			listingReads.invalidate();
+		};
+	}, [load, listingReads]);
+	const refresh = useCallback(() => {
+		clearDriveListings();
+		window.dispatchEvent(new Event(DRIVE_FOLDERS_EVENT));
+		return currentLoad.current?.(true);
+	}, []);
 
 	useEffect(() => { void load(); }, [load]);
 	// The search box follows the URL whenever the query in it changes.
@@ -303,7 +315,7 @@ export default function DrivePage() {
 						)}
 					</div>
 					<div className="flex items-center gap-2">
-						{selectedItems.length > 0 && <DriveBulkActions selected={selectedItems} trashView={view === "trash"} onDone={() => { setSelectedIds(new Set()); void refresh(); }} />}
+						{selectedItems.length > 0 && <DriveBulkActions selected={selectedItems} trashView={view === "trash"} onRefresh={() => void refresh()} onDone={() => { setSelectedIds(new Set()); void refresh(); }} />}
 						<DriveTypeFilter value={types} onChange={setTypes} />
 					</div>
 				</div>

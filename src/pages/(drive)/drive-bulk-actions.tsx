@@ -58,7 +58,7 @@ function buildRows(folders: FolderNode[], moving: Set<string>): FolderRow[] {
 	return rows;
 }
 
-export function DriveBulkActions({ selected, trashView, onDone }: { selected: DriveItemDto[]; trashView: boolean; onDone: () => void }) {
+export function DriveBulkActions({ selected, trashView, onRefresh, onDone }: { selected: DriveItemDto[]; trashView: boolean; onRefresh: () => void; onDone: () => void }) {
 	const { t } = useLanguage();
 	const [folders, setFolders] = useState<FolderNode[] | null>(null);
 	const [name, setName] = useState("");
@@ -78,7 +78,11 @@ export function DriveBulkActions({ selected, trashView, onDone }: { selected: Dr
 		setBusy(true);
 		const done = await task();
 		setBusy(false);
-		if (done === null) return;
+		if (done === null) {
+			// The server or an earlier step may have applied part of the action.
+			onRefresh();
+			return;
+		}
 		toast.success(message(done));
 		onDone();
 	}

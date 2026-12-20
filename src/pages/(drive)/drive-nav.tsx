@@ -19,6 +19,7 @@ import { DRIVE_FOLDERS_EVENT, DRIVE_NEW_FOLDER_EVENT, DRIVE_REFRESH_EVENT, DRIVE
 import type { DriveStorageDetail } from "./drive-events";
 import { canDropDrive, driveDropHandlers } from "./drive-drag";
 import type { DriveDropTarget } from "./drive-drag";
+import { createDriveReadTracker } from "./drive-reads";
 
 const itemClass = "flex cursor-pointer items-center gap-3 rounded-lg px-3 py-2 text-sm text-neutral-700 outline-none data-[highlighted]:bg-neutral-100";
 const FOLDERS_OPEN_KEY = "mailflare-drive-folders-open";
@@ -55,6 +56,7 @@ export function DriveNav({ onNavigate }: { onNavigate?: () => void }) {
 		try { return localStorage.getItem(FOLDERS_OPEN_KEY) === "1"; } catch { /* storage unavailable */ return false; }
 	});
 	const [folders, setFolders] = useState<FolderNode[]>([]);
+	const [folderReads] = useState(createDriveReadTracker);
 	const compact = minimal && !mobile;
 	const [creating, setCreating] = useState(false);
 	const [folderName, setFolderName] = useState("");
@@ -68,16 +70,25 @@ export function DriveNav({ onNavigate }: { onNavigate?: () => void }) {
 		return () => window.removeEventListener(DRIVE_STORAGE_EVENT, onStorage);
 	}, []);
 
-	const loadFolders = useCallback(() => authFetch("/api/drive/folders", { redirectOnUnauthorized: false })
-		.then(async (response) => { if (response.ok) setFolders((await response.json() as { folders: FolderNode[] }).folders); })
-		.catch(() => { /* the list stays as it was */ }), []);
+	const loadFolders = useCallback(async () => {
+		const isCurrent = folderReads.start();
+		try {
+			const response = await authFetch("/api/drive/folders", { redirectOnUnauthorized: false });
+			if (!response.ok) return;
+			const { folders } = await response.json() as { folders: FolderNode[] };
+			if (isCurrent()) setFolders(folders);
+		} catch { /* the list stays as it was */ }
+	}, [folderReads]);
 
 	useEffect(() => {
 		if (!foldersOpen) return;
 		void loadFolders();
 		window.addEventListener(DRIVE_FOLDERS_EVENT, loadFolders);
-		return () => window.removeEventListener(DRIVE_FOLDERS_EVENT, loadFolders);
-	}, [foldersOpen, loadFolders]);
+		return () => {
+			window.removeEventListener(DRIVE_FOLDERS_EVENT, loadFolders);
+			folderReads.invalidate();
+		};
+	}, [foldersOpen, folderReads, loadFolders]);
 
 	function toggleFolders() {
 		setFoldersOpen((open) => {
