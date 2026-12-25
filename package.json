@@ -37,6 +37,18 @@
 			"pages": [
 				"/drive",
 				"/d"
+			],
+			"settings": [
+				{
+					"scope": "admin",
+					"page": "admin/general",
+					"label": "admin.nav.general",
+					"icon": "drive",
+					"permission": "primary",
+					"search": [
+						"general.drive"
+					]
+				}
 			]
 		},
 		"files": [

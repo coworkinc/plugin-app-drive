@@ -8,7 +8,7 @@ globalThis.CustomEvent = window.CustomEvent;
 globalThis.localStorage = window.localStorage;
 const { createRoot } = await import("react-dom/client");
 
-const source = "packages/plugin-app-drive/src/pages/(drive)";
+const source = "extensions/plugin-app-drive/src/pages/(drive)";
 const icons = "ArrowDown ArrowUp ChevronRight Download ExternalLink File FileArchive FileAudio FileCode FileImage FileSpreadsheet FileText FileVideo Folder FolderInput FolderPlus HardDrive Link2 Mail MoreVertical Paperclip Pencil Plus Presentation RotateCcw Server Share2 Trash2 UploadCloud UsersRound X Copy";
 const stubs = {
 	"@/components/icons": "const Icon = () => null; " + icons.split(" ").map((icon) => `export const ${icon} = Icon;`).join(" "),
