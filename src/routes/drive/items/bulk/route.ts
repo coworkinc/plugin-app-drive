@@ -6,6 +6,7 @@ import { deleteDriveItems, getDriveChain, getDriveItem, getDriveRole } from "@ma
 import { canEditDrive } from "@mailflare/plugin-sdk/host/lib/drive/utils";
 import type { DriveRow } from "@mailflare/plugin-sdk/host/lib/drive/types";
 import { appGate } from "@mailflare/plugin-sdk/host/lib/apps/gate";
+import { recordActivity } from "@mailflare/plugin-sdk/host/lib/activity/record";
 
 const MAX_BULK_ITEMS = 200;
 
@@ -36,12 +37,19 @@ async function postHandler(request: Request) {
 		for (let index = 0; index < targets.length; index += 50) await db.update(driveItems).set({ ...set, updatedAt: new Date() }).where(inArray(driveItems.id, targets.slice(index, index + 50)));
 		return targets.length;
 	};
+	const logged = async (type: string, count: number) => {
+		if (count) await recordActivity(env, { type, actorUserId: user.id, metadata: { count }, request });
+		return NextResponse.json({ count });
+	};
 
-	if (body.action === "trash") return NextResponse.json({ count: await update(owned.filter((row) => !row.trashedAt), { trashedAt: new Date() }) });
-	if (body.action === "restore") return NextResponse.json({ count: await update(owned.filter((row) => row.trashedAt), { trashedAt: null }) });
+	if (body.action === "trash") return logged("drive.trashed", await update(owned.filter((row) => !row.trashedAt), { trashedAt: new Date() }));
+	if (body.action === "restore") return logged("drive.restored", await update(owned.filter((row) => row.trashedAt), { trashedAt: null }));
 	if (body.action === "delete") {
 		const trashed = owned.filter((row) => row.trashedAt);
-		if (trashed.length) await deleteDriveItems(env, trashed);
+		if (trashed.length) {
+			await deleteDriveItems(env, trashed);
+			await recordActivity(env, { type: "drive.file_deleted", actorUserId: user.id, metadata: { names: trashed.slice(0, 5).map((row) => row.name), count: trashed.length }, request });
+		}
 		return NextResponse.json({ count: trashed.length });
 	}
 	if (body.action === "move") {
@@ -54,7 +62,7 @@ async function postHandler(request: Request) {
 			if (owned.some((row) => chain.has(row.id))) return NextResponse.json({ error: "Cannot move a folder into itself" }, { status: 400 });
 			parentId = destination.id;
 		}
-		return NextResponse.json({ count: await update(owned.filter((row) => row.parentId !== parentId || row.trashedAt), { parentId, trashedAt: null }) });
+		return logged("drive.moved", await update(owned.filter((row) => row.parentId !== parentId || row.trashedAt), { parentId, trashedAt: null }));
 	}
 	return NextResponse.json({ error: "Unknown action" }, { status: 400 });
 }

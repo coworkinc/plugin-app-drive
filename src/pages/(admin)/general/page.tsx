@@ -6,6 +6,7 @@ import { useLanguage } from "@mailflare/plugin-sdk/host/components/language-prov
 import { PageHeader, Section, SectionGroup, SettingRow, Skeleton, Switch } from "@mailflare/plugin-sdk/host/design-system";
 import { loadSettings, saveSettings } from "./api";
 import { UnitInput } from "./unit-input";
+import { ActivitySwitches } from "@mailflare/plugin-sdk/host/components/activity/activity-switches";
 
 export default function DriveSettingsPage() {
 	const { t } = useLanguage();
@@ -58,5 +59,6 @@ export default function DriveSettingsPage() {
 				</div>
 			</Section>
 		</SectionGroup>
+		<ActivitySwitches app="app-drive" />
 	</div>;
 }
