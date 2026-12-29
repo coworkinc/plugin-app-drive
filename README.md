@@ -2,6 +2,8 @@
 
 Drive: a [Mailflare](https://github.com/coworkinc/mailflare) plugin.
 
+<img src="screenshots/drive.png" alt="Drive">
+
 List it in Mailflare's `mailflare.config.json`; the build downloads it:
 
 ```json
