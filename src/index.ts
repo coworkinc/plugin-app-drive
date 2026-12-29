@@ -16,7 +16,7 @@ export default definePlugin({
 		// Off until the administrator switches one on; recorded by the Drive handlers. Retention removals are not logged.
 		activities: [
 			{ type: "drive.uploaded", label: "File uploaded" },
-			{ type: "drive.downloaded", label: "File downloaded", description: "activity.switches.manyEntries" },
+			{ type: "drive.downloaded", label: "File downloaded", description: "Logs every file download, including from public links." },
 			{ type: "drive.trashed", label: "Moved to trash" },
 			{ type: "drive.restored", label: "Restored from trash" },
 			{ type: "drive.moved", label: "Moved" },
